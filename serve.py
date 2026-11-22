@@ -393,7 +393,12 @@ async def solve(session):
             )
 
         if left is not None:
-            messages[-1]["content"] += f"\n[{int(session.time_left() // 60)} minutes left]"
+            time_str = f"[{int(session.time_left() // 60)} minutes left]"
+            last_content = messages[-1].get("content")
+            if isinstance(last_content, str):
+                messages[-1]["content"] += f"\n{time_str}"
+            elif isinstance(last_content, list):
+                messages[-1]["content"].append({"type": "text", "text": time_str})
 
 
 if __name__ == "__main__":
