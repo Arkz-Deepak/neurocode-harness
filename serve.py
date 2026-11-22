@@ -14,11 +14,12 @@
 
 """NeuroCode-Enhanced Engineering Harness for Physical-Engineering's Last Exam (PLE).
 
-Combines:
+Key Features:
 1. Heterogeneous Code Property Graph (CPG) AST reachability slicing (Tree-sitter + NetworkX).
 2. Proactive Trajectory Compaction for massive context/token cost reduction.
-3. Deterministic Pre-flight Syntax & Deliverable Validation.
-4. EOR (Engineer of Record) calculation and constraint verification loops.
+3. Anti-Early-Exit Guardrail: Enforces tool execution on turn 1 and checks deliverables before ending.
+4. Deterministic Pre-flight Syntax & Deliverable Validation.
+5. Code-First Engineering: Math & 3D geometry solved through executed Python scripts.
 """
 
 import asyncio
@@ -39,7 +40,7 @@ EFFORT = os.environ.get("REASONING_EFFORT") or (
 WRAP_UP_SEC = 240
 WRAP_UP = {
     "role": "user",
-    "content": "Time is almost up. Ensure all deliverable files exist, and reply with your final engineering summary.",
+    "content": "Time is almost up. Ensure all required deliverable files are written to their declared paths, and reply with your final engineering summary.",
 }
 RESULT_CHARS = 16_000
 RETRY_WAITS = (5, 15, 30, 60, 120)
@@ -49,27 +50,28 @@ CONTEXT_FULL = re.compile(
     re.I,
 )
 CUT_KEEP = 800
-MAX_NUDGES = 3
+MAX_NUDGES = 4
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
 
 client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
 
-SYSTEM = """You are an expert licensed Professional Engineer (PE) solving a rigorous physical engineering task \
+SYSTEM = """You are an expert licensed Professional Engineer (PE) solving a real-world physical engineering task \
 in a Linux container with no internet access. Your bash commands run in {workdir}.
 
-CORE ENGINEERING RULES:
-1. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
+CORE OPERATIONAL MANDATES:
+1. ALWAYS ACT VIA TOOLS: You must inspect project files, run code, and generate deliverables using your tools. Do NOT simply output conversational text.
+2. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
 Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopenshell) inside the container.
-2. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
+3. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
 thousands of lines into context.
-3. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
+4. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
 deliverable files exist at their exact specified paths and are non-empty before finishing.
-4. HARD CONSTRAINTS: Check all design boundaries (clearances, allowable stress, voltage drops, settlement limits). \
+5. HARD CONSTRAINTS: Check all design boundaries (clearances, allowable stress, voltage drops, settlement limits). \
 Violating any hard constraint heavily penalizes the score.
 
-When finished, provide a concise engineering summary of what was calculated, where the deliverables were written, \
-and how they were verified."""
+When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
+their paths, and how hard constraints were satisfied."""
 
 
 def tool(name, description, **params):
@@ -190,13 +192,11 @@ def compact_history(messages):
     if len(messages) <= 6:
         return messages
 
-    # Keep system, initial user prompt, and the last 4 messages intact
     for idx in range(2, len(messages) - 4):
         msg = messages[idx]
         if msg.get("role") == "tool":
             content = msg.get("content", "")
             if len(content) > 600 and "exit code 0" in content:
-                # Retain the first line and summarize the rest
                 first_line = content.splitlines()[0] if content else ""
                 msg["content"] = f"{first_line}\n[NeuroCode: older output pruned to save tokens. Status: OK]"
             elif len(content) > 1000 and "NEUROCODE AST SLICE" in content:
@@ -240,8 +240,11 @@ async def solve(session):
         {"role": "user", "content": session.instruction},
     ]
     nudges, head, waits = 0, "", iter(RETRY_WAITS)
+    total_tool_calls_executed = 0
+    turn_count = 0
 
     while True:
+        turn_count += 1
         left = session.time_left()
         wrap_up = left is not None and left < WRAP_UP_SEC
         if wrap_up and messages[-1:] != [WRAP_UP]:
@@ -250,13 +253,21 @@ async def solve(session):
         # Proactively prune old history to maintain minimal token spend
         compact_history(messages)
 
+        # Force tool calling on the first turn so the model never quits prematurely with conversational text
+        if turn_count == 1:
+            choice = "required"
+        elif wrap_up:
+            choice = "none"
+        else:
+            choice = "auto"
+
         try:
             reply = await asyncio.wait_for(
                 client.chat.completions.create(
                     model=MODEL,
                     messages=marked(messages),
                     tools=TOOLS,
-                    tool_choice="none" if wrap_up else "auto",
+                    tool_choice=choice,
                     reasoning_effort=EFFORT,
                     max_completion_tokens=MAX_OUTPUT_TOKENS,
                 ),
@@ -286,9 +297,26 @@ async def solve(session):
             session.final_message = text
 
         turn = message.model_dump(exclude_none=True)
+
+        # Handle completion or nudges
         if wrap_up or not message.tool_calls:
+            # ANTI-EARLY-EXIT GUARD: If no tools have been executed yet, force the agent to work!
+            if total_tool_calls_executed < 2 and not wrap_up and nudges < MAX_NUDGES:
+                nudges += 1
+                messages.append(turn)
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "CRITICAL: You have not inspected the workspace or produced the required deliverables yet. "
+                        "You must use tools: run 'bash' to inspect /app, use 'neurocode_slice' to analyze scripts, "
+                        "and write the final required deliverable files to their exact target path before stopping."
+                    ),
+                })
+                continue
+
             if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
                 return session.final_message
+
             nudges, head = nudges + 1, text
             if message.content:
                 messages.append(turn)
@@ -309,6 +337,7 @@ async def solve(session):
             fn = call["function"]
             await session.log(f"{fn['name']} {fn['arguments'][:150]}")
             content = await run_tool(session, fn)
+            total_tool_calls_executed += 1
             messages.append(
                 {"role": "tool", "tool_call_id": call["id"], "content": content}
             )
