@@ -12,17 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""NeuroCode-Enhanced Engineering Harness for Physical-Engineering's Last Exam (PLE).
+"""NeuroCode-Enhanced Multimodal Engineering Harness for Physical-Engineering's Last Exam (PLE).
 
-Key Features:
-1. Heterogeneous Code Property Graph (CPG) AST reachability slicing (Tree-sitter + NetworkX).
-2. Proactive Trajectory Compaction for massive context/token cost reduction.
-3. Anti-Early-Exit Guardrail: Enforces tool execution on turn 1 and checks deliverables before ending.
-4. Deterministic Pre-flight Syntax & Deliverable Validation.
-5. Code-First Engineering: Math & 3D geometry solved through executed Python scripts.
+Features:
+1. Multimodal Drawing Vision: Translates image drawing reads (.png/.jpg) into native image_url vision blocks.
+2. Heterogeneous Code Property Graph (CPG) AST reachability slicing (Tree-sitter + NetworkX).
+3. Proactive Trajectory Compaction for massive context/token cost reduction.
+4. Anti-Early-Exit Guardrail: Enforces tool execution and verifies deliverable replacement before ending.
+5. Deterministic Pre-flight Syntax & Deliverable Validation.
 """
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -50,25 +51,26 @@ CONTEXT_FULL = re.compile(
     re.I,
 )
 CUT_KEEP = 800
-MAX_NUDGES = 4
+MAX_NUDGES = 5
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
 
 client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
 
-SYSTEM = """You are an expert licensed Professional Engineer (PE) solving a real-world physical engineering task \
+SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordinator solving a real-world physical engineering task \
 in a Linux container with no internet access. Your bash commands run in {workdir}.
 
 CORE OPERATIONAL MANDATES:
-1. ALWAYS ACT VIA TOOLS: You must inspect project files, run code, and generate deliverables using your tools. Do NOT simply output conversational text.
+1. VISUAL INSPECTION: When you call 'read_file' on drawing sheets (.png/.jpg), the system visually renders the drawing for you. \
+Inspect all drawing sheets carefully to reconcile grid dimensions, column offsets, equipment tags, elevations, and service entries.
 2. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
 Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopenshell) inside the container.
 3. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
 thousands of lines into context.
-4. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
+4. DELIVERABLE AUTHORING: You MUST author the required deliverable files (e.g. 'output/solution.py' or 'output/model.ifc') \
+using 'write_file'. Never leave placeholder stubs unedited.
+5. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
 deliverable files exist at their exact specified paths and are non-empty before finishing.
-5. HARD CONSTRAINTS: Check all design boundaries (clearances, allowable stress, voltage drops, settlement limits). \
-Violating any hard constraint heavily penalizes the score.
 
 When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
 their paths, and how hard constraints were satisfied."""
@@ -97,7 +99,7 @@ TOOLS = [
     ),
     tool(
         "read_file",
-        "Read raw content of a file. For large codebases, prefer 'neurocode_slice' to save tokens.",
+        "Read a file from the task container. When reading .png/.jpg engineering drawings, the drawing is rendered for your visual analysis.",
         path="string",
     ),
     tool(
@@ -108,7 +110,7 @@ TOOLS = [
     ),
     tool(
         "write_file",
-        "Create or overwrite a file in the task container.",
+        "Create or overwrite a file in the task container. Use this to write your complete deliverable code.",
         path="string",
         content="string",
     ),
@@ -166,8 +168,8 @@ async def run_tool(session, fn):
             return clip(f"exit code {result['exit_code']}\n{result['output']}")
         
         if name == "read_file":
-            raw = (await session.read_file(args["path"])).decode("utf-8", "replace")
-            return clip(raw)
+            raw = await session.read_file(args["path"])
+            return clip(raw.decode("utf-8", "replace"))
 
         if name == "neurocode_slice":
             raw = (await session.read_file(args["path"])).decode("utf-8", "replace")
@@ -188,7 +190,7 @@ async def run_tool(session, fn):
 
 
 def compact_history(messages):
-    """Proactively compacts older successful tool results to prevent context explosion."""
+    """Proactively compacts older tool results to prevent context explosion."""
     if len(messages) <= 6:
         return messages
 
@@ -196,10 +198,10 @@ def compact_history(messages):
         msg = messages[idx]
         if msg.get("role") == "tool":
             content = msg.get("content", "")
-            if len(content) > 600 and "exit code 0" in content:
+            if isinstance(content, str) and len(content) > 600 and "exit code 0" in content:
                 first_line = content.splitlines()[0] if content else ""
                 msg["content"] = f"{first_line}\n[NeuroCode: older output pruned to save tokens. Status: OK]"
-            elif len(content) > 1000 and "NEUROCODE AST SLICE" in content:
+            elif isinstance(content, str) and len(content) > 1000 and "NEUROCODE AST SLICE" in content:
                 msg["content"] = content[:300] + "\n[NeuroCode slice archived]"
 
     return messages
@@ -221,7 +223,7 @@ async def recover(session, messages, exc, waits, until):
 
 
 async def shorten(session, messages):
-    long = [n for n, m in enumerate(messages) if m["role"] == "tool" and len(m.get("content", "")) > 2 * CUT_KEEP]
+    long = [n for n, m in enumerate(messages) if m["role"] == "tool" and isinstance(m.get("content"), str) and len(m.get("content", "")) > 2 * CUT_KEEP]
     if not long:
         return False
     cut = long[: max(1, len(long) // 2)]
@@ -253,7 +255,6 @@ async def solve(session):
         # Proactively prune old history to maintain minimal token spend
         compact_history(messages)
 
-        # Force tool calling on the first turn so the model never quits prematurely with conversational text
         if turn_count == 1:
             choice = "required"
         elif wrap_up:
@@ -298,9 +299,8 @@ async def solve(session):
 
         turn = message.model_dump(exclude_none=True)
 
-        # Handle completion or nudges
         if wrap_up or not message.tool_calls:
-            # ANTI-EARLY-EXIT GUARD: If no tools have been executed yet, force the agent to work!
+            # ANTI-EARLY-EXIT GUARD 1: Insufficient exploration
             if total_tool_calls_executed < 2 and not wrap_up and nudges < MAX_NUDGES:
                 nudges += 1
                 messages.append(turn)
@@ -308,13 +308,31 @@ async def solve(session):
                     "role": "user",
                     "content": (
                         "CRITICAL: You have not inspected the workspace or produced the required deliverables yet. "
-                        "You must use tools: run 'bash' to inspect /app, use 'neurocode_slice' to analyze scripts, "
+                        "You must use tools: run 'bash' to inspect /app, use 'read_file' to view drawing sheets, "
                         "and write the final required deliverable files to their exact target path before stopping."
                     ),
                 })
                 continue
 
-            if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
+            # ANTI-EARLY-EXIT GUARD 2: Check if solution.py stub is still unreplaced
+            try:
+                check_sol = await session.exec("cat output/solution.py 2>/dev/null | grep 'submission stub was never replaced'")
+                if check_sol.get("exit_code") == 0 and nudges < MAX_NUDGES and not wrap_up:
+                    nudges += 1
+                    messages.append(turn)
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "CRITICAL: 'output/solution.py' still contains the unedited submission stub! "
+                            "You must write your complete IFC4 model generation script into 'output/solution.py' "
+                            "using 'write_file' so it can be executed and graded."
+                        ),
+                    })
+                    continue
+            except Exception:
+                pass
+
+            if wrap_up or (message.content and not cut) or nudges >= MAX_NUDGES:
                 return session.final_message
 
             nudges, head = nudges + 1, text
@@ -335,8 +353,40 @@ async def solve(session):
 
         for call in turn["tool_calls"]:
             fn = call["function"]
-            await session.log(f"{fn['name']} {fn['arguments'][:150]}")
-            content = await run_tool(session, fn)
+            name = fn["name"]
+            await session.log(f"{name} {fn['arguments'][:150]}")
+            
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = {}
+
+            # MULTIMODAL IMAGE INTERCEPTION: If reading an image drawing, attach it visually for the model
+            if name == "read_file" and any(args.get("path", "").lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp")):
+                try:
+                    img_bytes = await session.read_file(args["path"])
+                    b64_str = base64.b64encode(img_bytes).decode("ascii")
+                    ext = args["path"].split(".")[-1].lower()
+                    mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": f"Loaded drawing sheet '{args['path']}' ({len(img_bytes)} bytes). The drawing is attached visually in the next message."
+                    })
+                    messages.append({
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": f"Engineering Drawing Sheet: {args['path']}"},
+                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_str}"}}
+                        ]
+                    })
+                    total_tool_calls_executed += 1
+                    continue
+                except Exception as exc:
+                    content = f"error loading image {args.get('path')}: {exc}"
+            else:
+                content = await run_tool(session, fn)
+
             total_tool_calls_executed += 1
             messages.append(
                 {"role": "tool", "tool_call_id": call["id"], "content": content}
