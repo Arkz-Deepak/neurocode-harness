@@ -1,0 +1,321 @@
+# Copyright 2026 Google LLC & Deepak R.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""NeuroCode-Enhanced Engineering Harness for Physical-Engineering's Last Exam (PLE).
+
+Combines:
+1. Heterogeneous Code Property Graph (CPG) AST reachability slicing (Tree-sitter + NetworkX).
+2. Proactive Trajectory Compaction for massive context/token cost reduction.
+3. Deterministic Pre-flight Syntax & Deliverable Validation.
+4. EOR (Engineer of Record) calculation and constraint verification loops.
+"""
+
+import asyncio
+import json
+import os
+import re
+import sys
+
+import openai
+import taskbridge
+import neurocode_tools
+
+MODEL = os.environ["MODEL_NAME"]
+MAX_EFFORT_MODELS = ("claude", "glm", "gpt-6", "deepseek-v4")
+EFFORT = os.environ.get("REASONING_EFFORT") or (
+    "max" if any(m in MODEL.lower() for m in MAX_EFFORT_MODELS) else "high"
+)
+WRAP_UP_SEC = 240
+WRAP_UP = {
+    "role": "user",
+    "content": "Time is almost up. Ensure all deliverable files exist, and reply with your final engineering summary.",
+}
+RESULT_CHARS = 16_000
+RETRY_WAITS = (5, 15, 30, 60, 120)
+CONTEXT_FULL = re.compile(
+    r"context.?(length|window)|prompt is too long|maximum prompt length"
+    r"|exceed[^.]{0,40}(token|context)",
+    re.I,
+)
+CUT_KEEP = 800
+MAX_NUDGES = 3
+MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
+CACHE_MARK = "claude" in MODEL.lower()
+
+client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
+
+SYSTEM = """You are an expert licensed Professional Engineer (PE) solving a rigorous physical engineering task \
+in a Linux container with no internet access. Your bash commands run in {workdir}.
+
+CORE ENGINEERING RULES:
+1. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
+Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopenshell) inside the container.
+2. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
+thousands of lines into context.
+3. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
+deliverable files exist at their exact specified paths and are non-empty before finishing.
+4. HARD CONSTRAINTS: Check all design boundaries (clearances, allowable stress, voltage drops, settlement limits). \
+Violating any hard constraint heavily penalizes the score.
+
+When finished, provide a concise engineering summary of what was calculated, where the deliverables were written, \
+and how they were verified."""
+
+
+def tool(name, description, **params):
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": {k: {"type": v} for k, v in params.items()},
+                "required": list(params),
+            },
+        },
+    }
+
+
+TOOLS = [
+    tool(
+        "bash",
+        "Run a bash command (120s limit) in the task container. Use for running Python solvers, inspecting files, and checking deliverables.",
+        command="string",
+    ),
+    tool(
+        "read_file",
+        "Read raw content of a file. For large codebases, prefer 'neurocode_slice' to save tokens.",
+        path="string",
+    ),
+    tool(
+        "neurocode_slice",
+        "Extract a token-bounded (<=1200 tokens) AST slice around a specific function, class, or symbol using NeuroCode CPG.",
+        path="string",
+        focus_symbol="string",
+    ),
+    tool(
+        "write_file",
+        "Create or overwrite a file in the task container.",
+        path="string",
+        content="string",
+    ),
+    tool(
+        "neurocode_validate",
+        "Deterministically test if Python code has valid syntax and compiles before writing it to a deliverable.",
+        code="string",
+    ),
+]
+
+
+def clip(text):
+    if len(text) <= RESULT_CHARS:
+        return text
+    half = RESULT_CHARS // 2
+    return (
+        f"{text[:half]}\n[... {len(text) - RESULT_CHARS} characters clipped by NeuroCode ...]\n{text[-half:]}"
+    )
+
+
+def marked(messages):
+    if not CACHE_MARK:
+        return messages
+    out = list(messages)
+    for i in {0, len(out) - 1}:
+        m, content = out[i], out[i].get("content")
+        if isinstance(content, str) and content:
+            out[i] = {
+                **m,
+                "content": [{
+                    "type": "text",
+                    "text": content,
+                    "cache_control": {"type": "ephemeral"},
+                }],
+            }
+        else:
+            out[i] = {**m, "cache_control": {"type": "ephemeral"}}
+    return out
+
+
+async def run_tool(session, fn):
+    name = fn["name"]
+    try:
+        args = json.loads(fn["arguments"] or "{}")
+        if not isinstance(args, dict):
+            raise TypeError("not a JSON object")
+        fn["arguments"] = json.dumps(args, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        fn["arguments"] = "{}"
+        return f"error: invalid JSON arguments ({exc})"
+
+    try:
+        if name == "bash":
+            result = await session.exec(args["command"])
+            return clip(f"exit code {result['exit_code']}\n{result['output']}")
+        
+        if name == "read_file":
+            raw = (await session.read_file(args["path"])).decode("utf-8", "replace")
+            return clip(raw)
+
+        if name == "neurocode_slice":
+            raw = (await session.read_file(args["path"])).decode("utf-8", "replace")
+            focus = args.get("focus_symbol", "")
+            return neurocode_tools.slice_code_context(raw, args["path"], focus_symbol=focus)
+
+        if name == "write_file":
+            n_bytes = await session.write_file(args["path"], args["content"])
+            return f"wrote {n_bytes} bytes to {args['path']}"
+
+        if name == "neurocode_validate":
+            val_res = neurocode_tools.validate_python_syntax(args["code"])
+            return json.dumps(val_res)
+
+        return f"error: unknown tool '{name}'"
+    except (taskbridge.TaskError, KeyError, ValueError) as exc:
+        return f"error: {type(exc).__name__}: {exc}"
+
+
+def compact_history(messages):
+    """Proactively compacts older successful tool results to prevent context explosion."""
+    if len(messages) <= 6:
+        return messages
+
+    # Keep system, initial user prompt, and the last 4 messages intact
+    for idx in range(2, len(messages) - 4):
+        msg = messages[idx]
+        if msg.get("role") == "tool":
+            content = msg.get("content", "")
+            if len(content) > 600 and "exit code 0" in content:
+                # Retain the first line and summarize the rest
+                first_line = content.splitlines()[0] if content else ""
+                msg["content"] = f"{first_line}\n[NeuroCode: older output pruned to save tokens. Status: OK]"
+            elif len(content) > 1000 and "NEUROCODE AST SLICE" in content:
+                msg["content"] = content[:300] + "\n[NeuroCode slice archived]"
+
+    return messages
+
+
+async def recover(session, messages, exc, waits, until):
+    status = getattr(exc, "status_code", None)
+    if status == 400 and CONTEXT_FULL.search(str(exc)):
+        return await shorten(session, messages)
+    wait = next(waits, None)
+    if wait is None or not (status is None or status in (408, 409, 429) or status >= 500):
+        return False
+    left = session.time_left()
+    if left is not None and left > until:
+        wait = min(wait, left - until)
+    await session.log(f"Model call failed ({str(exc)[:150]}); retrying in {wait:.0f}s")
+    await asyncio.sleep(wait)
+    return True
+
+
+async def shorten(session, messages):
+    long = [n for n, m in enumerate(messages) if m["role"] == "tool" and len(m.get("content", "")) > 2 * CUT_KEEP]
+    if not long:
+        return False
+    cut = long[: max(1, len(long) // 2)]
+    for n in cut:
+        messages[n]["content"] = (
+            messages[n]["content"][:CUT_KEEP]
+            + "\n[... truncated by NeuroCode context optimizer ...]"
+        )
+    await session.log(f"Context pruned: shortened {len(cut)} old tool turns.")
+    return True
+
+
+async def solve(session):
+    messages = [
+        {"role": "system", "content": SYSTEM.format(workdir=session.workdir)},
+        {"role": "user", "content": session.instruction},
+    ]
+    nudges, head, waits = 0, "", iter(RETRY_WAITS)
+
+    while True:
+        left = session.time_left()
+        wrap_up = left is not None and left < WRAP_UP_SEC
+        if wrap_up and messages[-1:] != [WRAP_UP]:
+            messages.append(dict(WRAP_UP))
+
+        # Proactively prune old history to maintain minimal token spend
+        compact_history(messages)
+
+        try:
+            reply = await asyncio.wait_for(
+                client.chat.completions.create(
+                    model=MODEL,
+                    messages=marked(messages),
+                    tools=TOOLS,
+                    tool_choice="none" if wrap_up else "auto",
+                    reasoning_effort=EFFORT,
+                    max_completion_tokens=MAX_OUTPUT_TOKENS,
+                ),
+                None if left is None or wrap_up else left - WRAP_UP_SEC,
+            )
+        except asyncio.TimeoutError:
+            continue
+        except openai.APIError as exc:
+            if await recover(session, messages, exc, waits, WRAP_UP_SEC):
+                continue
+            raise
+
+        waits = iter(RETRY_WAITS)
+        if reply.usage:
+            details = getattr(reply.usage, "prompt_tokens_details", None)
+            await session.usage(
+                MODEL,
+                reply.usage.prompt_tokens,
+                reply.usage.completion_tokens,
+                getattr(details, "cached_tokens", 0) or 0,
+            )
+
+        message = reply.choices[0].message
+        cut = reply.choices[0].finish_reason == "length"
+        text = head + (message.content or "")
+        if text:
+            session.final_message = text
+
+        turn = message.model_dump(exclude_none=True)
+        if wrap_up or not message.tool_calls:
+            if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
+                return session.final_message
+            nudges, head = nudges + 1, text
+            if message.content:
+                messages.append(turn)
+            messages.append({
+                "role": "user",
+                "content": (
+                    "Your reply was cut off; continue where it stopped."
+                    if cut
+                    else "Continue solving the engineering task and finish with your verified deliverables."
+                ),
+            })
+            continue
+
+        nudges, head = 0, ""
+        messages.append(turn)
+
+        for call in turn["tool_calls"]:
+            fn = call["function"]
+            await session.log(f"{fn['name']} {fn['arguments'][:150]}")
+            content = await run_tool(session, fn)
+            messages.append(
+                {"role": "tool", "tool_call_id": call["id"], "content": content}
+            )
+
+        if left is not None:
+            messages[-1]["content"] += f"\n[{int(session.time_left() // 60)} minutes left]"
+
+
+if __name__ == "__main__":
+    taskbridge.run(solve)
