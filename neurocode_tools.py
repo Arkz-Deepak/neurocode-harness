@@ -80,20 +80,52 @@ def slice_code_context(file_content: str, file_path: str, focus_symbol: str = ""
 
 
 def validate_python_syntax(code_string: str) -> dict:
-    """Deterministically validates Python syntax and AST integrity before execution.
-    
+    """Deterministically validates Python syntax and AST integrity before execution,
+    including critical IFC4 schema pre-flight rules.
+
     Returns:
-        Dictionary with 'valid' (bool), 'error' (str or None), and 'ast_nodes' count.
+        Dictionary with 'valid' (bool), 'error' (str or None), 'ast_nodes' count, and optional 'ifc_warnings'.
     """
     try:
         parsed = ast.parse(code_string)
         node_count = sum(1 for _ in ast.walk(parsed))
-        return {
+
+        # IFC schema pre-flight validation
+        ifc_root_types = {
+            "IfcProject", "IfcSite", "IfcBuilding", "IfcBuildingStorey", "IfcSpace",
+            "IfcFurniture", "IfcBuildingElementProxy", "IfcFlowSegment", "IfcFlowFitting",
+            "IfcDistributionElement", "IfcRelAggregates", "IfcRelContainedInSpatialStructure",
+            "IfcRelDefinesByProperties", "IfcRelConnectsElements", "IfcRelAssociatesMaterial"
+        }
+        ifc_warnings = []
+        for node in ast.walk(parsed):
+            if isinstance(node, ast.Call):
+                func_name = None
+                if isinstance(node.func, ast.Attribute):
+                    func_name = node.func.attr
+                elif isinstance(node.func, ast.Name):
+                    func_name = node.func.id
+                if func_name == "create_entity" and node.args:
+                    first_arg = node.args[0]
+                    if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                        ent_type = first_arg.value
+                        if ent_type in ifc_root_types or ent_type.startswith("IfcRel") or ent_type.startswith("IfcProduct") or ent_type.startswith("IfcElement"):
+                            kw_names = {kw.arg for kw in node.keywords if kw.arg}
+                            if "GlobalId" not in kw_names:
+                                ifc_warnings.append(
+                                    f"Line {node.lineno}: Entity '{ent_type}' created without GlobalId. In IFC4, IfcRoot entities require GlobalId=ifcopenshell.guid.new(). Missing GlobalId causes schema validation error 'Attribute not optional'!"
+                                )
+
+        res = {
             "valid": True,
             "error": None,
             "ast_nodes": node_count,
             "message": f"Syntax valid: successfully compiled AST with {node_count} nodes."
         }
+        if ifc_warnings:
+            res["ifc_warnings"] = ifc_warnings
+            res["message"] += f" [WARNING: {len(ifc_warnings)} IFC schema hazards detected - see 'ifc_warnings']"
+        return res
     except SyntaxError as e:
         return {
             "valid": False,
