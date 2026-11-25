@@ -83,6 +83,7 @@ IfcRelContainedInSpatialStructure, IfcRelDefinesByProperties) MUST explicitly in
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
 - Always run pre-submission validation in bash before finishing:
   python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements))"
+7. BATCH TOOL CALLS: Issue multiple independent 'read_file' (e.g., multiple drawing sheets) or 'bash' calls in parallel within a single turn to minimize round-trips.
 
 When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
 their paths, and how hard constraints were satisfied."""
@@ -236,16 +237,70 @@ async def recover(session, messages, exc, waits, until):
 
 async def shorten(session, messages):
     long = [n for n, m in enumerate(messages) if m["role"] == "tool" and isinstance(m.get("content"), str) and len(m.get("content", "")) > 2 * CUT_KEEP]
-    if not long:
+    if long:
+        cut = long[: max(1, len(long) // 2)]
+        for n in cut:
+            messages[n]["content"] = (
+                messages[n]["content"][:CUT_KEEP]
+                + "\n[... truncated by NeuroCode context optimizer ...]"
+            )
+        await session.log(f"Context pruned: shortened {len(cut)} old tool turns.")
+        return True
+
+    # Fallback: drop oldest base64 image blocks from earlier turns if context is still full
+    img_msgs = [
+        n for n, m in enumerate(messages)
+        if m.get("role") == "user" and isinstance(m.get("content"), list)
+        and any(isinstance(b, dict) and b.get("type") == "image_url" for b in m["content"])
+    ]
+    if not img_msgs:
         return False
-    cut = long[: max(1, len(long) // 2)]
-    for n in cut:
-        messages[n]["content"] = (
-            messages[n]["content"][:CUT_KEEP]
-            + "\n[... truncated by NeuroCode context optimizer ...]"
-        )
-    await session.log(f"Context pruned: shortened {len(cut)} old tool turns.")
+    cut_imgs = img_msgs[: max(1, len(img_msgs) // 2)]
+    for n in cut_imgs:
+        messages[n]["content"] = [
+            {"type": "text", "text": "[Earlier drawing image compacted to save context]"}
+            if isinstance(b, dict) and b.get("type") == "image_url" else b
+            for b in messages[n]["content"]
+        ]
+    await session.log(f"Context pruned: compacted {len(cut_imgs)} old image messages.")
     return True
+
+
+async def _execute_call(session, call):
+    """Executes one tool call, extracting image blocks separately so tool messages stay contiguous."""
+    fn = call["function"]
+    name = fn["name"]
+    await session.log(f"{name} {fn['arguments'][:150]}")
+
+    try:
+        args = json.loads(fn.get("arguments") or "{}")
+    except Exception:
+        args = {}
+
+    if name == "read_file" and isinstance(args, dict) and any(
+        args.get("path", "").lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp")
+    ):
+        try:
+            img_bytes = await session.read_file(args["path"])
+            b64_str = base64.b64encode(img_bytes).decode("ascii")
+            ext = args["path"].split(".")[-1].lower()
+            mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+            tool_msg = {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "content": f"Loaded drawing sheet '{args['path']}' ({len(img_bytes)} bytes). Attached visually below.",
+            }
+            img_blocks = [
+                {"type": "text", "text": f"Engineering Drawing Sheet: {args['path']}"},
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_str}"}},
+            ]
+            return tool_msg, img_blocks
+        except Exception as exc:
+            content = f"error loading image {args.get('path')}: {exc}"
+    else:
+        content = await run_tool(session, fn)
+
+    return {"role": "tool", "tool_call_id": call["id"], "content": content}, []
 
 
 async def solve(session):
@@ -326,18 +381,18 @@ async def solve(session):
                 })
                 continue
 
-            # ANTI-EARLY-EXIT GUARD 2: Check if solution.py stub is still unreplaced
+            # ANTI-EARLY-EXIT GUARD 2: Check if any submission stub is still unreplaced
             try:
-                check_sol = await session.exec("cat output/solution.py 2>/dev/null | grep 'submission stub was never replaced'")
+                check_sol = await session.exec("grep -rl 'submission stub was never replaced' output/ 2>/dev/null")
                 if check_sol.get("exit_code") == 0 and nudges < MAX_NUDGES and not wrap_up:
+                    stub_files = check_sol.get("output", "").strip()
                     nudges += 1
                     messages.append(turn)
                     messages.append({
                         "role": "user",
                         "content": (
-                            "CRITICAL: 'output/solution.py' still contains the unedited submission stub! "
-                            "You must write your complete IFC4 model generation script into 'output/solution.py' "
-                            "using 'write_file' so it can be executed and graded."
+                            f"CRITICAL: The following submission stub(s) were never replaced: {stub_files}. "
+                            "You must write your complete deliverable implementation using 'write_file' before finishing."
                         ),
                     })
                     continue
@@ -363,46 +418,16 @@ async def solve(session):
         nudges, head = 0, ""
         messages.append(turn)
 
-        for call in turn["tool_calls"]:
-            fn = call["function"]
-            name = fn["name"]
-            await session.log(f"{name} {fn['arguments'][:150]}")
-            
-            try:
-                args = json.loads(fn.get("arguments") or "{}")
-            except Exception:
-                args = {}
-
-            # MULTIMODAL IMAGE INTERCEPTION: If reading an image drawing, attach it visually for the model
-            if name == "read_file" and any(args.get("path", "").lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp")):
-                try:
-                    img_bytes = await session.read_file(args["path"])
-                    b64_str = base64.b64encode(img_bytes).decode("ascii")
-                    ext = args["path"].split(".")[-1].lower()
-                    mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": call["id"],
-                        "content": f"Loaded drawing sheet '{args['path']}' ({len(img_bytes)} bytes). The drawing is attached visually in the next message."
-                    })
-                    messages.append({
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": f"Engineering Drawing Sheet: {args['path']}"},
-                            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_str}"}}
-                        ]
-                    })
-                    total_tool_calls_executed += 1
-                    continue
-                except Exception as exc:
-                    content = f"error loading image {args.get('path')}: {exc}"
-            else:
-                content = await run_tool(session, fn)
-
+        results = await asyncio.gather(
+            *(_execute_call(session, call) for call in turn["tool_calls"])
+        )
+        all_image_blocks = []
+        for tool_msg, img_blocks in results:
+            messages.append(tool_msg)
+            all_image_blocks.extend(img_blocks)
             total_tool_calls_executed += 1
-            messages.append(
-                {"role": "tool", "tool_call_id": call["id"], "content": content}
-            )
+        if all_image_blocks:
+            messages.append({"role": "user", "content": all_image_blocks})
 
         if left is not None:
             time_str = f"[{int(session.time_left() // 60)} minutes left]"
