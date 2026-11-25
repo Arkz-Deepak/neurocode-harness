@@ -55,7 +55,11 @@ MAX_NUDGES = 5
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
 
-client = openai.AsyncOpenAI(max_retries=5, timeout=openai.Timeout(180.0, connect=15.0))
+def _make_client():
+    return openai.AsyncOpenAI(
+        max_retries=0,
+        timeout=openai.Timeout(90.0, connect=15.0),
+    )
 
 SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordinator solving a real-world physical engineering task \
 in a Linux container with no internet access. Your bash commands run in {workdir}.
@@ -311,6 +315,7 @@ async def _execute_call(session, call):
 
 
 async def solve(session):
+    client = _make_client()
     messages = [
         {"role": "system", "content": SYSTEM.format(workdir=session.workdir)},
         {"role": "user", "content": session.instruction},
@@ -352,6 +357,8 @@ async def solve(session):
             continue
         except openai.APIError as exc:
             if await recover(session, messages, exc, waits, WRAP_UP_SEC):
+                await client.close()
+                client = _make_client()
                 continue
             raise
 
