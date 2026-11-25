@@ -55,7 +55,7 @@ MAX_NUDGES = 5
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
 
-client = openai.AsyncOpenAI(max_retries=5, timeout=60.0)
+client = openai.AsyncOpenAI(max_retries=5, timeout=openai.Timeout(180.0, connect=15.0))
 
 SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordinator solving a real-world physical engineering task \
 in a Linux container with no internet access. Your bash commands run in {workdir}.
@@ -216,6 +216,13 @@ def compact_history(messages):
                 msg["content"] = f"{first_line}\n[NeuroCode: older output pruned to save tokens. Status: OK]"
             elif isinstance(content, str) and len(content) > 1000 and "NEUROCODE AST SLICE" in content:
                 msg["content"] = content[:300] + "\n[NeuroCode slice archived]"
+        elif msg.get("role") == "user" and isinstance(msg.get("content"), list):
+            if any(isinstance(b, dict) and b.get("type") == "image_url" for b in msg["content"]):
+                msg["content"] = [
+                    {"type": "text", "text": "[Earlier drawing image compacted after analysis]"}
+                    if isinstance(b, dict) and b.get("type") == "image_url" else b
+                    for b in msg["content"]
+                ]
 
     return messages
 
