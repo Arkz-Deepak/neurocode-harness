@@ -73,8 +73,7 @@ Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopen
 thousands of lines into context.
 4. DELIVERABLE AUTHORING: You MUST author the required deliverable files (e.g. 'output/solution.py' or 'output/model.ifc') \
 using 'write_file'. Never leave placeholder stubs unedited.
-5. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
-deliverable files exist at their exact specified paths and are non-empty before finishing.
+5. PRE-FLIGHT VERIFICATION: Write scripts with 'write_file' and immediately compile and run them via 'bash' (e.g., 'python3 -m py_compile output/solution.py && python3 output/solution.py'). Use 'neurocode_validate' only for short snippets, never duplicating full multi-KB scripts. Ensure all required deliverable files exist at their exact specified paths and are non-empty before finishing.
 6. IFC & BIM MODELING MANDATES (CRITICAL):
 - Use this exact 'ifcopenshell.api.run' boilerplate (do NOT waste turns reading site-packages/ifcopenshell/api/*.py):
   from ifcopenshell.api import run
@@ -209,14 +208,35 @@ async def run_tool(session, fn):
         return f"error: {type(exc).__name__}: {exc}"
 
 
+def _compact_tool_calls(msg):
+    """Shrinks oversized write_file/neurocode_validate arguments in older assistant turns."""
+    changed = False
+    for tc in msg.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        if fn.get("name") in ("write_file", "neurocode_validate") and len(fn.get("arguments") or "") > 2000:
+            try:
+                args = json.loads(fn["arguments"])
+                for key in ("content", "code"):
+                    if isinstance(args.get(key), str) and len(args[key]) > 1500:
+                        args[key] = args[key][:400] + "\n# [NeuroCode: earlier script compacted]"
+                        changed = True
+                if changed:
+                    fn["arguments"] = json.dumps(args)
+            except Exception:
+                pass
+    return changed
+
+
 def compact_history(messages):
-    """Proactively compacts older tool results to prevent context explosion."""
+    """Proactively compacts older tool results, large code args, and drawing images to prevent context/TPM explosion."""
     if len(messages) <= 6:
         return messages
 
     for idx in range(2, len(messages) - 4):
         msg = messages[idx]
-        if msg.get("role") == "tool":
+        if msg.get("role") == "assistant" and msg.get("tool_calls"):
+            _compact_tool_calls(msg)
+        elif msg.get("role") == "tool":
             content = msg.get("content", "")
             if isinstance(content, str) and len(content) > 600 and "exit code 0" in content:
                 first_line = content.splitlines()[0] if content else ""
@@ -241,6 +261,15 @@ async def recover(session, messages, exc, waits, until):
     wait = next(waits, None)
     if wait is None or not (status is None or status in (408, 409, 429) or status >= 500):
         return False
+    if status == 429:
+        await shorten(session, messages)
+        resp = getattr(exc, "response", None)
+        ra = resp.headers.get("retry-after") if resp and getattr(resp, "headers", None) else None
+        if ra:
+            try:
+                wait = max(wait, min(float(ra), 90.0))
+            except ValueError:
+                pass
     left = session.time_left()
     if left is not None and left > until:
         wait = min(wait, left - until)
@@ -261,7 +290,16 @@ async def shorten(session, messages):
         await session.log(f"Context pruned: shortened {len(cut)} old tool turns.")
         return True
 
-    # Fallback: drop oldest base64 image blocks from earlier turns if context is still full
+    # Compact oversized write_file/neurocode_validate args in assistant tool_calls
+    compacted_calls = sum(
+        1 for m in messages[:-1]
+        if m.get("role") == "assistant" and m.get("tool_calls") and _compact_tool_calls(m)
+    )
+    if compacted_calls:
+        await session.log(f"Context pruned: compacted {compacted_calls} large tool_call payloads.")
+        return True
+
+    # Fallback: drop oldest base64 image blocks from earlier turns if context/TPM is still full
     img_msgs = [
         n for n, m in enumerate(messages)
         if m.get("role") == "user" and isinstance(m.get("content"), list)

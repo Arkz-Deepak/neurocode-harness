@@ -68,8 +68,27 @@ def test_system_prompt_formats_cleanly():
     assert '{"is_metric": True, "raw": "MILLIMETERS"}' in rendered
 
 
+def test_compact_tool_calls_shrinks_large_write_file():
+    big_code = "x = 1\n" * 400
+    messages = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "tool_calls": [{"id": "c1", "function": {"name": "write_file", "arguments": json.dumps({"path": "output/solution.py", "content": big_code})}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "wrote 2400 bytes"},
+        {"role": "assistant", "content": "next"},
+        {"role": "user", "content": "ok"},
+        {"role": "assistant", "content": "done"},
+        {"role": "user", "content": "verify"},
+    ]
+    serve.compact_history(messages)
+    args = json.loads(messages[2]["tool_calls"][0]["function"]["arguments"])
+    assert len(args["content"]) < 600
+    assert "compacted" in args["content"]
+
+
 if __name__ == "__main__":
     test_system_prompt_formats_cleanly()
     test_parallel_image_calls_keep_tools_contiguous()
     test_shorten_compacts_images_fallback()
+    test_compact_tool_calls_shrinks_large_write_file()
     print("SERVE LOOP TESTS PASSED")
