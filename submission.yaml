@@ -13,7 +13,8 @@
 # limitations under the License.
 
 name: neurocode-harness
-model_api: gemini/gemini-2.5-flash
+model_api: openai-compatible/gpt-5-mini
+model_base_url: https://arkz-oai-d90d6.openai.azure.com/openai/v1
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
