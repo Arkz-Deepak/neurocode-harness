@@ -80,7 +80,7 @@ deliverable files exist at their exact specified paths and are non-empty before 
   from ifcopenshell.api import run
   m = run("project.create_file", version="IFC4")
   proj = run("root.create_entity", m, ifc_class="IfcProject", name="DC")
-  run("unit.assign_unit", m, length={"is_metric": True, "raw": "MILLIMETERS"})
+  run("unit.assign_unit", m, length={{"is_metric": True, "raw": "MILLIMETERS"}})
   ctx = run("context.add_context", m, context_type="Model")
   body = run("context.add_context", m, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx)
   # Site/Building/Storey via run("root.create_entity", ...) + run("aggregate.assign_object", m, relating_object=..., products=[...])

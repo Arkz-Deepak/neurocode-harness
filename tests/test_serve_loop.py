@@ -62,7 +62,14 @@ def test_shorten_compacts_images_fallback():
     asyncio.run(_run())
 
 
+def test_system_prompt_formats_cleanly():
+    rendered = serve.SYSTEM.format(workdir="/app/files/test")
+    assert "/app/files/test" in rendered
+    assert '{"is_metric": True, "raw": "MILLIMETERS"}' in rendered
+
+
 if __name__ == "__main__":
+    test_system_prompt_formats_cleanly()
     test_parallel_image_calls_keep_tools_contiguous()
     test_shorten_compacts_images_fallback()
     print("SERVE LOOP TESTS PASSED")
