@@ -86,9 +86,24 @@ def test_compact_tool_calls_shrinks_large_write_file():
     assert "compacted" in args["content"]
 
 
+def test_compact_history_caps_total_bytes():
+    messages = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "task"},
+    ]
+    for i in range(12):
+        messages.append({"role": "assistant", "tool_calls": [{"id": f"c{i}", "function": {"name": "bash", "arguments": json.dumps({"command": "echo " + ("x" * 1800)})}}]})
+        messages.append({"role": "tool", "tool_call_id": f"c{i}", "content": "ok " + ("y" * 500)})
+    serve.compact_history(messages)
+    assert len(json.dumps(messages)) <= 22000
+    assert messages[0]["role"] == "system" and messages[1]["role"] == "user"
+    assert messages[2]["role"] == "assistant"
+
+
 if __name__ == "__main__":
     test_system_prompt_formats_cleanly()
     test_parallel_image_calls_keep_tools_contiguous()
     test_shorten_compacts_images_fallback()
     test_compact_tool_calls_shrinks_large_write_file()
+    test_compact_history_caps_total_bytes()
     print("SERVE LOOP TESTS PASSED")

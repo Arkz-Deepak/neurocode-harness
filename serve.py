@@ -84,6 +84,7 @@ using 'write_file'. Never leave placeholder stubs unedited.
   body = run("context.add_context", m, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx)
   # Site/Building/Storey via run("root.create_entity", ...) + run("aggregate.assign_object", m, relating_object=..., products=[...])
   # Elements via run("root.create_entity", ...) + run("spatial.assign_container", m, relating_structure=storey, products=[...])
+  # Property sets: pset = run("pset.add_pset", m, product=ent, name="..."); run("pset.edit_pset", m, pset=pset, properties={{"k": v}})
 - If calling 'model.create_entity' directly, EVERY IfcRoot entity MUST have GlobalId=ifcopenshell.guid.new() and IfcGeometricRepresentationContext MUST have WorldCoordinateSystem.
 - Project length units are millimetres, but placement matrix translations are in metres!
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
@@ -227,8 +228,27 @@ def _compact_tool_calls(msg):
     return changed
 
 
+def _drop_oldest_turn(messages):
+    """Drops the oldest middle assistant+tool(+user) turn group after messages[:2], keeping the last 4 messages intact."""
+    if len(messages) <= 6:
+        return False
+    limit = len(messages) - 4
+    start = 2
+    while start < limit and messages[start].get("role") != "assistant":
+        start += 1
+    if start >= limit:
+        return False
+    end = start + 1
+    while end < limit and messages[end].get("role") in ("tool", "user"):
+        end += 1
+    if end >= limit and len(messages) - (end - start) < 4:
+        return False
+    del messages[start:end]
+    return True
+
+
 def compact_history(messages):
-    """Proactively compacts older tool results, large code args, and drawing images to prevent context/TPM explosion."""
+    """Proactively compacts older tool results, large code args, drawing images, and excess turns."""
     if len(messages) <= 6:
         return messages
 
@@ -250,6 +270,9 @@ def compact_history(messages):
                     if isinstance(b, dict) and b.get("type") == "image_url" else b
                     for b in msg["content"]
                 ]
+
+    while len(json.dumps(messages)) > 22000 and _drop_oldest_turn(messages):
+        pass
 
     return messages
 
@@ -305,17 +328,21 @@ async def shorten(session, messages):
         if m.get("role") == "user" and isinstance(m.get("content"), list)
         and any(isinstance(b, dict) and b.get("type") == "image_url" for b in m["content"])
     ]
-    if not img_msgs:
-        return False
-    cut_imgs = img_msgs[: max(1, len(img_msgs) // 2)]
-    for n in cut_imgs:
-        messages[n]["content"] = [
-            {"type": "text", "text": "[Earlier drawing image compacted to save context]"}
-            if isinstance(b, dict) and b.get("type") == "image_url" else b
-            for b in messages[n]["content"]
-        ]
-    await session.log(f"Context pruned: compacted {len(cut_imgs)} old image messages.")
-    return True
+    if img_msgs:
+        cut_imgs = img_msgs[: max(1, len(img_msgs) // 2)]
+        for n in cut_imgs:
+            messages[n]["content"] = [
+                {"type": "text", "text": "[Earlier drawing image compacted to save context]"}
+                if isinstance(b, dict) and b.get("type") == "image_url" else b
+                for b in messages[n]["content"]
+            ]
+        await session.log(f"Context pruned: compacted {len(cut_imgs)} old image messages.")
+        return True
+
+    if _drop_oldest_turn(messages):
+        await session.log("Context pruned: dropped oldest middle turn group.")
+        return True
+    return False
 
 
 async def _execute_call(session, call):
