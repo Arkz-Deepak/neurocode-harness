@@ -44,7 +44,7 @@ WRAP_UP = {
     "content": "Time is almost up. Ensure all required deliverable files are written to their declared paths, and reply with your final engineering summary.",
 }
 RESULT_CHARS = 16_000
-RETRY_WAITS = (5, 15, 30, 60, 120)
+RETRY_WAITS = (5, 15, 30, 60, 120, 120)
 CONTEXT_FULL = re.compile(
     r"context.?(length|window)|prompt is too long|maximum prompt length"
     r"|exceed[^.]{0,40}(token|context)",
@@ -76,15 +76,17 @@ using 'write_file'. Never leave placeholder stubs unedited.
 5. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
 deliverable files exist at their exact specified paths and are non-empty before finishing.
 6. IFC & BIM MODELING MANDATES (CRITICAL):
-- Prefer 'ifcopenshell.api.run' ('project.create_file', 'root.create_entity', 'unit.assign_unit', 'context.add_context', \
-'aggregate.assign_object', 'spatial.assign_container') so GlobalIds, contexts, and relations are schema-valid automatically.
-- If calling 'model.create_entity' directly in IFC4, EVERY entity inheriting from IfcRoot (IfcProject, IfcSite, IfcBuilding, \
-IfcBuildingStorey, IfcSpace, IfcElement, IfcFurniture, IfcBuildingElementProxy, IfcFlowSegment, IfcRelAggregates, \
-IfcRelContainedInSpatialStructure, IfcRelDefinesByProperties) MUST include 'GlobalId=ifcopenshell.guid.new()', AND \
-'IfcGeometricRepresentationContext' MUST include 'WorldCoordinateSystem=IfcAxis2Placement3D(...)'.
-- Spatial structure hierarchy must be: IfcProject -> IfcSite -> IfcBuilding -> IfcBuildingStorey linked via IfcRelAggregates.
-- Elements placed in the storey must be linked via IfcRelContainedInSpatialStructure with GlobalId=ifcopenshell.guid.new().
-- Project length units are millimetres (IfcSIUnit, Prefix='MILLI', UnitType='LENGTHUNIT'), but placement matrix translations are in metres!
+- Use this exact 'ifcopenshell.api.run' boilerplate (do NOT waste turns reading site-packages/ifcopenshell/api/*.py):
+  from ifcopenshell.api import run
+  m = run("project.create_file", version="IFC4")
+  proj = run("root.create_entity", m, ifc_class="IfcProject", name="DC")
+  run("unit.assign_unit", m, length={"is_metric": True, "raw": "MILLIMETERS"})
+  ctx = run("context.add_context", m, context_type="Model")
+  body = run("context.add_context", m, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx)
+  # Site/Building/Storey via run("root.create_entity", ...) + run("aggregate.assign_object", m, relating_object=..., products=[...])
+  # Elements via run("root.create_entity", ...) + run("spatial.assign_container", m, relating_structure=storey, products=[...])
+- If calling 'model.create_entity' directly, EVERY IfcRoot entity MUST have GlobalId=ifcopenshell.guid.new() and IfcGeometricRepresentationContext MUST have WorldCoordinateSystem.
+- Project length units are millimetres, but placement matrix translations are in metres!
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
 - Always run pre-submission validation in bash before finishing:
   python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements), l.statements[:5])"
