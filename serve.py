@@ -76,17 +76,18 @@ using 'write_file'. Never leave placeholder stubs unedited.
 5. PRE-FLIGHT VERIFICATION: Validate all Python code with 'neurocode_validate' before writing. Ensure all required \
 deliverable files exist at their exact specified paths and are non-empty before finishing.
 6. IFC & BIM MODELING MANDATES (CRITICAL):
-- When using ifcopenshell in IFC4, EVERY entity inheriting from IfcRoot (including IfcProject, IfcSite, IfcBuilding, \
+- Prefer 'ifcopenshell.api.run' ('project.create_file', 'root.create_entity', 'unit.assign_unit', 'context.add_context', \
+'aggregate.assign_object', 'spatial.assign_container') so GlobalIds, contexts, and relations are schema-valid automatically.
+- If calling 'model.create_entity' directly in IFC4, EVERY entity inheriting from IfcRoot (IfcProject, IfcSite, IfcBuilding, \
 IfcBuildingStorey, IfcSpace, IfcElement, IfcFurniture, IfcBuildingElementProxy, IfcFlowSegment, IfcRelAggregates, \
-IfcRelContainedInSpatialStructure, IfcRelDefinesByProperties) MUST explicitly include 'GlobalId=ifcopenshell.guid.new()' at creation:
-  e.g.: model.create_entity("IfcProject", GlobalId=ifcopenshell.guid.new(), Name="Data Hall 1", ...)
-  Omitting GlobalId causes EXPRESS schema validation failure ('Attribute not optional') and zero score!
+IfcRelContainedInSpatialStructure, IfcRelDefinesByProperties) MUST include 'GlobalId=ifcopenshell.guid.new()', AND \
+'IfcGeometricRepresentationContext' MUST include 'WorldCoordinateSystem=IfcAxis2Placement3D(...)'.
 - Spatial structure hierarchy must be: IfcProject -> IfcSite -> IfcBuilding -> IfcBuildingStorey linked via IfcRelAggregates.
 - Elements placed in the storey must be linked via IfcRelContainedInSpatialStructure with GlobalId=ifcopenshell.guid.new().
 - Project length units are millimetres (IfcSIUnit, Prefix='MILLI', UnitType='LENGTHUNIT'), but placement matrix translations are in metres!
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
 - Always run pre-submission validation in bash before finishing:
-  python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements))"
+  python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements), l.statements[:5])"
 7. BATCH TOOL CALLS: Issue multiple independent 'read_file' (e.g., multiple drawing sheets) or 'bash' calls in parallel within a single turn to minimize round-trips.
 
 When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
