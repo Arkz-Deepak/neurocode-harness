@@ -271,7 +271,7 @@ def compact_history(messages):
                     for b in msg["content"]
                 ]
 
-    while len(json.dumps(messages)) > 22000 and _drop_oldest_turn(messages):
+    while len(json.dumps(messages)) > 80000 and _drop_oldest_turn(messages):
         pass
 
     return messages

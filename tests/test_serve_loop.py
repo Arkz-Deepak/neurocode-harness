@@ -91,11 +91,11 @@ def test_compact_history_caps_total_bytes():
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "task"},
     ]
-    for i in range(12):
+    for i in range(50):
         messages.append({"role": "assistant", "tool_calls": [{"id": f"c{i}", "function": {"name": "bash", "arguments": json.dumps({"command": "echo " + ("x" * 1800)})}}]})
         messages.append({"role": "tool", "tool_call_id": f"c{i}", "content": "ok " + ("y" * 500)})
     serve.compact_history(messages)
-    assert len(json.dumps(messages)) <= 22000
+    assert len(json.dumps(messages)) <= 80000
     assert messages[0]["role"] == "system" and messages[1]["role"] == "user"
     assert messages[2]["role"] == "assistant"
 
