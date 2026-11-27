@@ -100,10 +100,24 @@ def test_compact_history_caps_total_bytes():
     assert messages[2]["role"] == "assistant"
 
 
+def test_compact_history_never_orphans_parallel_tools():
+    messages = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "task"},
+        {"role": "assistant", "tool_calls": [{"id": f"c{i}", "function": {"name": "read_file", "arguments": "{}"}} for i in range(7)]},
+        *[{"role": "tool", "tool_call_id": f"c{i}", "content": "ok"} for i in range(7)],
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64," + ("A" * 100000)}}]},
+    ]
+    serve.compact_history(messages)
+    assert messages[2]["role"] == "assistant"
+    assert all(m["role"] == "tool" for m in messages[3:10])
+
+
 if __name__ == "__main__":
     test_system_prompt_formats_cleanly()
     test_parallel_image_calls_keep_tools_contiguous()
     test_shorten_compacts_images_fallback()
     test_compact_tool_calls_shrinks_large_write_file()
     test_compact_history_caps_total_bytes()
+    test_compact_history_never_orphans_parallel_tools()
     print("SERVE LOOP TESTS PASSED")

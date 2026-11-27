@@ -58,7 +58,7 @@ CACHE_MARK = "claude" in MODEL.lower()
 def _make_client():
     return openai.AsyncOpenAI(
         max_retries=0,
-        timeout=openai.Timeout(90.0, connect=15.0),
+        timeout=openai.Timeout(120.0, connect=15.0),
     )
 
 SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordinator solving a real-world physical engineering task \
@@ -90,7 +90,7 @@ using 'write_file'. Never leave placeholder stubs unedited.
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
 - Always run pre-submission validation in bash before finishing:
   python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements), l.statements[:5])"
-7. BATCH TOOL CALLS: Issue multiple independent 'read_file' (e.g., multiple drawing sheets) or 'bash' calls in parallel within a single turn to minimize round-trips.
+7. BATCH TOOL CALLS: Batch 2-3 independent 'read_file' (drawing sheets) or 'bash' calls per turn to minimize round-trips without overloading a single request.
 
 When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
 their paths, and how hard constraints were satisfied."""
@@ -229,19 +229,19 @@ def _compact_tool_calls(msg):
 
 
 def _drop_oldest_turn(messages):
-    """Drops the oldest middle assistant+tool(+user) turn group after messages[:2], keeping the last 4 messages intact."""
+    """Drops the oldest complete assistant+tool(+user) turn group after messages[:2], never splitting a tool_calls block."""
     if len(messages) <= 6:
         return False
-    limit = len(messages) - 4
     start = 2
-    while start < limit and messages[start].get("role") != "assistant":
+    while start < len(messages) and messages[start].get("role") != "assistant":
         start += 1
-    if start >= limit:
+    if start >= len(messages):
         return False
     end = start + 1
-    while end < limit and messages[end].get("role") in ("tool", "user"):
+    while end < len(messages) and messages[end].get("role") in ("tool", "user"):
         end += 1
-    if end >= limit and len(messages) - (end - start) < 4:
+    # Never drop the latest/active turn (when end reaches the end of messages)
+    if end >= len(messages) or (len(messages) - (end - start)) < 4:
         return False
     del messages[start:end]
     return True
@@ -284,7 +284,7 @@ async def recover(session, messages, exc, waits, until):
     wait = next(waits, None)
     if wait is None or not (status is None or status in (408, 409, 429) or status >= 500):
         return False
-    if status == 429:
+    if status in (408, 429):
         await shorten(session, messages)
         resp = getattr(exc, "response", None)
         ra = resp.headers.get("retry-after") if resp and getattr(resp, "headers", None) else None
