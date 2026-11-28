@@ -395,8 +395,11 @@ def _crop_png_bytes(img_bytes, x0_pct, y0_pct, x1_pct, y1_pct):
     x1 = max(x0 + 1, min(w, int(w * float(x1_pct) / 100.0)))
     y1 = max(y0 + 1, min(h, int(h * float(y1_pct) / 100.0)))
     cropped = img.crop((x0, y0, x1, y1))
-    if cropped.width < 1200 and cropped.height < 1200:
-        cropped = cropped.resize((cropped.width * 2, cropped.height * 2), Image.Resampling.LANCZOS)
+    if max(cropped.width, cropped.height) < 640:
+        scale = min(2.0, 1280.0 / max(1, max(cropped.width, cropped.height)))
+        cropped = cropped.resize((int(cropped.width * scale), int(cropped.height * scale)), Image.Resampling.LANCZOS)
+    elif max(cropped.width, cropped.height) > 1280:
+        cropped.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
     cropped.save(buf, format="PNG")
     return buf.getvalue()
