@@ -24,6 +24,7 @@ Features:
 
 import asyncio
 import base64
+import io
 import json
 import os
 import re
@@ -64,18 +65,20 @@ def _make_client():
 SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordinator solving a real-world physical engineering task \
 in a Linux container with no internet access. Your bash commands run in {workdir}.
 
+HOW THIS HARNESS WORKS WITH YOU (READ CAREFULLY):
+- What the harness does automatically for you:
+  1. When you call 'read_file' on any drawing (.png/.jpg), the harness renders the image AND runs OCR to extract small-font tables/callouts into the tool reply.
+  2. When you call 'crop_image', the harness zooms into any percentage box (x0_pct..x1_pct, y0_pct..y1_pct) of a drawing and runs high-res OCR on that region.
+  3. Before letting you finish, the harness automatically checks for unreplaced stubs, unexecuted deliverable scripts, and IFC4 EXPRESS errors.
+- What YOUR part is (follow these 3 steps):
+  Step 1 (Inspect & Clarify): First run 'bash' to list workspace files, then call 'read_file' on drawings (2-3 sheets per turn). If any table, schedule, or dimension looks tiny or ambiguous, call 'crop_image' on that region and explicitly state what you resolved before coding.
+  Step 2 (Extract Specs -> Compute -> Write): Save extracted schedule/contract specs (exact IFC classes, PredefinedType, ObjectType, Pset_* keys, dimensions, coordinates) to /tmp/specs.json so nothing is lost. Always compute geometry/physics in Python (never estimate in prose). Never substitute 'IfcBuildingElementProxy' when a schedule specifies a concrete IFC class. Write complete deliverables via 'write_file' (never leave stubs).
+  Step 3 (Execute & Verify): Compile, run, and validate deliverables via 'bash' until 0 errors before giving your final engineering summary.
+
 CORE OPERATIONAL MANDATES:
-1. VISUAL INSPECTION & SPEC EXTRACTION: When you call 'read_file' on drawing sheets (.png/.jpg), the system visually renders the drawing for you. \
-Inspect all drawing sheets carefully to reconcile grid dimensions, column offsets, equipment tags, elevations, service entries, and modelling-contract tables. \
-Immediately save extracted schedule/contract specs (exact IFC classes, PredefinedType, ObjectType, Pset_* property sets/keys, coordinates, dimensions) to a local JSON/Python file in /tmp so they stay available across turns. Never substitute generic 'IfcBuildingElementProxy' when a schedule or task specifies a concrete IFC class.
-2. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
-Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopenshell) inside the container.
-3. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
-thousands of lines into context.
-4. DELIVERABLE AUTHORING: You MUST author the required deliverable files (e.g. 'output/solution.py' or 'output/model.ifc') \
-using 'write_file'. Never leave placeholder stubs unedited.
-5. PRE-FLIGHT VERIFICATION: Write scripts with 'write_file' and immediately compile and run them via 'bash' (e.g., 'python3 -m py_compile output/solution.py && python3 output/solution.py'). Use 'neurocode_validate' only for short snippets, never duplicating full multi-KB scripts. Ensure all required deliverable files exist at their exact specified paths and are non-empty before finishing.
-6. IFC & BIM MODELING MANDATES (CRITICAL):
+1. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping thousands of lines into context.
+2. PRE-FLIGHT VERIFICATION: Write scripts with 'write_file' and immediately compile and run them via 'bash' (e.g., 'python3 -m py_compile output/solution.py && python3 output/solution.py'). Use 'neurocode_validate' only for short snippets, never duplicating full multi-KB scripts.
+3. IFC & BIM MODELING MANDATES (CRITICAL):
 - Use this exact 'ifcopenshell.api.run' boilerplate (do NOT waste turns reading site-packages/ifcopenshell/api/*.py):
   from ifcopenshell.api import run
   m = run("project.create_file", version="IFC4")
@@ -91,7 +94,7 @@ using 'write_file'. Never leave placeholder stubs unedited.
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
 - Always run pre-submission validation in bash before finishing and fix ALL errors until Errors == 0 (never stop with >0 validation errors):
   python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements), l.statements[:5])"
-7. BATCH TOOL CALLS: Batch 2-3 independent 'read_file' (drawing sheets) or 'bash' calls per turn to minimize round-trips without overloading a single request.
+4. BATCH TOOL CALLS: Batch 2-3 independent 'read_file' (drawing sheets) or 'bash' calls per turn to minimize round-trips without overloading a single request.
 
 When all deliverables have been written and verified, provide a concise engineering summary of the deliverables, \
 their paths, and how hard constraints were satisfied."""
@@ -120,8 +123,17 @@ TOOLS = [
     ),
     tool(
         "read_file",
-        "Read a file from the task container. When reading .png/.jpg engineering drawings, the drawing is rendered for your visual analysis.",
+        "Read a file from the task container. When reading .png/.jpg engineering drawings, the drawing is rendered AND OCR text is extracted automatically.",
         path="string",
+    ),
+    tool(
+        "crop_image",
+        "Zoom into a percentage region (0-100) of a .png/.jpg drawing sheet to read dense schedules/tables clearly with high-res OCR.",
+        path="string",
+        x0_pct="number",
+        y0_pct="number",
+        x1_pct="number",
+        y1_pct="number",
     ),
     tool(
         "neurocode_slice",
@@ -346,8 +358,52 @@ async def shorten(session, messages):
     return False
 
 
+_OCR_ENGINE = None
+
+
+def _get_ocr():
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _OCR_ENGINE = RapidOCR()
+    return _OCR_ENGINE
+
+
+def _extract_ocr_text(img_bytes, max_chars=4000):
+    """Extracts readable text from drawing PNG/JPG bytes via RapidOCR (best-effort)."""
+    try:
+        from PIL import Image
+        import numpy as np
+        img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        result, _ = _get_ocr()(np.array(img))
+        if not result:
+            return ""
+        lines = [item[1].strip() for item in result if len(item) >= 2 and item[1] and item[1].strip()]
+        text = "\n".join(lines)
+        return text[:max_chars] + ("\n[... OCR truncated ...]" if len(text) > max_chars else "")
+    except Exception:
+        return ""
+
+
+def _crop_png_bytes(img_bytes, x0_pct, y0_pct, x1_pct, y1_pct):
+    """Crops a percentage bounding box and upscales 2x if small for crisp schedule reading."""
+    from PIL import Image
+    img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    w, h = img.size
+    x0 = max(0, min(w - 1, int(w * float(x0_pct) / 100.0)))
+    y0 = max(0, min(h - 1, int(h * float(y0_pct) / 100.0)))
+    x1 = max(x0 + 1, min(w, int(w * float(x1_pct) / 100.0)))
+    y1 = max(y0 + 1, min(h, int(h * float(y1_pct) / 100.0)))
+    cropped = img.crop((x0, y0, x1, y1))
+    if cropped.width < 1200 and cropped.height < 1200:
+        cropped = cropped.resize((cropped.width * 2, cropped.height * 2), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    cropped.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 async def _execute_call(session, call):
-    """Executes one tool call, extracting image blocks separately so tool messages stay contiguous."""
+    """Executes one tool call, extracting image blocks + OCR separately so tool messages stay contiguous."""
     fn = call["function"]
     name = fn["name"]
     await session.log(f"{name} {fn['arguments'][:150]}")
@@ -357,18 +413,47 @@ async def _execute_call(session, call):
     except Exception:
         args = {}
 
-    if name == "read_file" and isinstance(args, dict) and any(
+    if name == "crop_image" and isinstance(args, dict):
+        try:
+            raw_bytes = await session.read_file(args["path"])
+            crop_bytes = await asyncio.to_thread(
+                _crop_png_bytes,
+                raw_bytes,
+                args.get("x0_pct", 0),
+                args.get("y0_pct", 0),
+                args.get("x1_pct", 100),
+                args.get("y1_pct", 100),
+            )
+            ocr_text = await asyncio.to_thread(_extract_ocr_text, crop_bytes)
+            b64_str = base64.b64encode(crop_bytes).decode("ascii")
+            label = f"{args['path']} [{args.get('x0_pct',0)}-{args.get('x1_pct',100)}%, {args.get('y0_pct',0)}-{args.get('y1_pct',100)}%]"
+            tool_content = f"Cropped drawing {label} ({len(crop_bytes)} bytes). Attached visually below."
+            if ocr_text:
+                tool_content += f"\n[OCR Extracted Text]:\n{ocr_text}"
+            tool_msg = {"role": "tool", "tool_call_id": call["id"], "content": tool_content}
+            img_blocks = [
+                {"type": "text", "text": f"Zoomed Drawing Crop: {label}"},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64_str}"}},
+            ]
+            return tool_msg, img_blocks
+        except Exception as exc:
+            content = f"error cropping image {args.get('path')}: {exc}"
+    elif name == "read_file" and isinstance(args, dict) and any(
         args.get("path", "").lower().endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp")
     ):
         try:
             img_bytes = await session.read_file(args["path"])
+            ocr_text = await asyncio.to_thread(_extract_ocr_text, img_bytes)
             b64_str = base64.b64encode(img_bytes).decode("ascii")
             ext = args["path"].split(".")[-1].lower()
             mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+            tool_content = f"Loaded drawing sheet '{args['path']}' ({len(img_bytes)} bytes). Attached visually below."
+            if ocr_text:
+                tool_content += f"\n[OCR Extracted Text]:\n{ocr_text}"
             tool_msg = {
                 "role": "tool",
                 "tool_call_id": call["id"],
-                "content": f"Loaded drawing sheet '{args['path']}' ({len(img_bytes)} bytes). Attached visually below.",
+                "content": tool_content,
             }
             img_blocks = [
                 {"type": "text", "text": f"Engineering Drawing Sheet: {args['path']}"},
@@ -476,6 +561,23 @@ async def solve(session):
                         "content": (
                             f"CRITICAL: The following submission stub(s) were never replaced: {stub_files}. "
                             "You must write your complete deliverable implementation using 'write_file' before finishing."
+                        ),
+                    })
+                    continue
+            except Exception:
+                pass
+
+            # ANTI-EARLY-EXIT GUARD 2b: If output/solution.py exists but output/model.ifc was never generated, force execution
+            try:
+                check_run = await session.exec("test -f output/solution.py && test ! -f output/model.ifc")
+                if check_run.get("exit_code") == 0 and nudges < MAX_NUDGES and not wrap_up:
+                    nudges += 1
+                    messages.append(turn)
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "CRITICAL: output/solution.py exists, but output/model.ifc has not been generated yet. "
+                            "Run 'python3 output/solution.py output/model.ifc' via 'bash' and verify it succeeds before finishing."
                         ),
                     })
                     continue

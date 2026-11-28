@@ -113,6 +113,12 @@ def test_compact_history_never_orphans_parallel_tools():
     assert all(m["role"] == "tool" for m in messages[3:10])
 
 
+def test_crop_image_tool_registered_and_ocr_safe():
+    names = [t["function"]["name"] for t in serve.TOOLS]
+    assert "crop_image" in names
+    assert serve._extract_ocr_text(b"not-an-image") == ""
+
+
 if __name__ == "__main__":
     test_system_prompt_formats_cleanly()
     test_parallel_image_calls_keep_tools_contiguous()
@@ -120,4 +126,5 @@ if __name__ == "__main__":
     test_compact_tool_calls_shrinks_large_write_file()
     test_compact_history_caps_total_bytes()
     test_compact_history_never_orphans_parallel_tools()
+    test_crop_image_tool_registered_and_ocr_safe()
     print("SERVE LOOP TESTS PASSED")
