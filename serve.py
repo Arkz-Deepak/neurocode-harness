@@ -65,8 +65,9 @@ SYSTEM = """You are an expert licensed Professional Engineer (PE) and BIM Coordi
 in a Linux container with no internet access. Your bash commands run in {workdir}.
 
 CORE OPERATIONAL MANDATES:
-1. VISUAL INSPECTION: When you call 'read_file' on drawing sheets (.png/.jpg), the system visually renders the drawing for you. \
-Inspect all drawing sheets carefully to reconcile grid dimensions, column offsets, equipment tags, elevations, and service entries.
+1. VISUAL INSPECTION & SPEC EXTRACTION: When you call 'read_file' on drawing sheets (.png/.jpg), the system visually renders the drawing for you. \
+Inspect all drawing sheets carefully to reconcile grid dimensions, column offsets, equipment tags, elevations, service entries, and modelling-contract tables. \
+Immediately save extracted schedule/contract specs (exact IFC classes, PredefinedType, ObjectType, Pset_* property sets/keys, coordinates, dimensions) to a local JSON/Python file in /tmp so they stay available across turns. Never substitute generic 'IfcBuildingElementProxy' when a schedule or task specifies a concrete IFC class.
 2. ALWAYS COMPUTE WITH CODE: Never estimate, guess, or do complex physics/geometry math in natural language. \
 Write and execute Python scripts (using numpy, scipy, shapely, sympy, or ifcopenshell) inside the container.
 3. TOKEN EFFICIENCY: Use 'neurocode_slice' to inspect relevant parts of large source files instead of dumping \
@@ -263,7 +264,7 @@ def compact_history(messages):
                 msg["content"] = f"{first_line}\n[NeuroCode: older output pruned to save tokens. Status: OK]"
             elif isinstance(content, str) and len(content) > 1000 and "NEUROCODE AST SLICE" in content:
                 msg["content"] = content[:300] + "\n[NeuroCode slice archived]"
-        elif msg.get("role") == "user" and isinstance(msg.get("content"), list):
+        elif msg.get("role") == "user" and isinstance(msg.get("content"), list) and idx < len(messages) - 8:
             if any(isinstance(b, dict) and b.get("type") == "image_url" for b in msg["content"]):
                 msg["content"] = [
                     {"type": "text", "text": "[Earlier drawing image compacted after analysis]"}
