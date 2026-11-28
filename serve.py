@@ -53,7 +53,7 @@ CONTEXT_FULL = re.compile(
 )
 CUT_KEEP = 800
 MAX_NUDGES = 5
-MAX_TURNS = 80
+MAX_TURNS = 120
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
 
@@ -248,8 +248,8 @@ def _compact_tool_calls(msg):
 
 
 def _drop_oldest_turn(messages):
-    """Drops the oldest complete assistant+tool(+user) turn group after messages[:2], never splitting a tool_calls block."""
-    if len(messages) <= 6:
+    """Drops the oldest complete assistant+tool(+user) turn group after messages[:2], keeping recent context intact."""
+    if len(messages) <= 16:
         return False
     start = 2
     while start < len(messages) and messages[start].get("role") != "assistant":
@@ -259,8 +259,8 @@ def _drop_oldest_turn(messages):
     end = start + 1
     while end < len(messages) and messages[end].get("role") in ("tool", "user"):
         end += 1
-    # Never drop the latest/active turn (when end reaches the end of messages)
-    if end >= len(messages) or (len(messages) - (end - start)) < 4:
+    # Never drop into the last 12 messages or drop the active turn
+    if end >= len(messages) or (len(messages) - (end - start)) < 14:
         return False
     del messages[start:end]
     return True
@@ -290,7 +290,7 @@ def compact_history(messages):
                     for b in msg["content"]
                 ]
 
-    while len(json.dumps(messages)) > 80000 and _drop_oldest_turn(messages):
+    while len(json.dumps(messages)) > 240000 and _drop_oldest_turn(messages):
         pass
 
     return messages
