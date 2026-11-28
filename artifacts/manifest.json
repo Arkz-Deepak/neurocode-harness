@@ -1,0 +1,95 @@
+{
+  "format": 1,
+  "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+  "created": "2026-11-28T14:56:41Z",
+  "harness": {
+    "name": "neurocode-harness",
+    "model_api": "openai-compatible/gpt-5-mini",
+    "tree": "851d3853dba99a6d139a6e6735c397212849ee0bf248c884c045f9d8285f790f",
+    "files": {
+      ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
+      "README.md": "100644 16c622341f5fc78a465dc8027803355fee4c27fd",
+      "neurocode_engine/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "neurocode_engine/agent/graft.py": "100644 ec15d2a66a3a41d05c281f9022c2fbc982e02f7f",
+      "neurocode_engine/agent/llm_interface.py": "100644 2a202dc0450869919fd0ce38049017015afa0e82",
+      "neurocode_engine/agent/patcher.py": "100644 cab446679d0bd739a6aea61b3c492bfcd4d36ad2",
+      "neurocode_engine/benchmark/create_thumbnail.py": "100644 e405de46b5df00a742e8747ebe4f3220389164e4",
+      "neurocode_engine/benchmark/end_to_end_benchmark.py": "100644 f121c6c5e99d09a4262a6988a65197ff821c2a83",
+      "neurocode_engine/benchmark/evaluator.py": "100644 6219b89eb3f143c3ea127b4a5dba907dd3bced02",
+      "neurocode_engine/benchmark/generate_4x3_figures.py": "100644 d8184e1859d432cd05b4817a16c46705176a59d4",
+      "neurocode_engine/benchmark/mlsys_microbenchmarks.py": "100644 f6ae00b2c97b9e998be9016358241ea686170135",
+      "neurocode_engine/benchmark/plot_ablation.py": "100644 f64be19b7f026950f82cc3e789d83561495f04d2",
+      "neurocode_engine/benchmark/plot_architecture.py": "100644 27a08b966b36a1a63167127e7ee3d2c7dec8dd2c",
+      "neurocode_engine/benchmark/plot_empirical_fig1.py": "100644 75c08c389e39ee280e5acf1e09b69ce006051343",
+      "neurocode_engine/benchmark/run_ablation_study.py": "100644 48ac1b5b52e370220c92dab8be131b7db1d6c423",
+      "neurocode_engine/benchmark/run_code_benchmarks.py": "100644 578c986b9e445dcd33a0d63bd2695e1f300d1640",
+      "neurocode_engine/benchmark/run_comprehensive_10_tests.py": "100644 3f75e3ed3f2a36d1ddd9bfa4bc64cb72d21f6831",
+      "neurocode_engine/benchmark/run_dense_vector_rag_benchmark.py": "100644 4ae7008340d2ce8b2077e9e6d143baa188b749ab",
+      "neurocode_engine/benchmark/run_ephemeral_swebench.py": "100644 c1925dc71abe305828b2d27e27498429f52dc38d",
+      "neurocode_engine/benchmark/run_hardware_cliff_test.py": "100644 2eb83e8264f601a734084f17543af93b2b5db1e8",
+      "neurocode_engine/benchmark/swebench_evaluator.py": "100644 aadcd414fc2d7d0709dc908f57121bd60e91423e",
+      "neurocode_engine/cli.py": "100755 c71fb514d92eefcaa6b32ce31f9c333f3009d6a8",
+      "neurocode_engine/graph/__init__.py": "100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "neurocode_engine/graph/builder.py": "100644 2d5fbc63af876b62a6d9c81537156648befafb9e",
+      "neurocode_engine/graph/parser.py": "100644 107c85b6973c3c42ab155633a3435628b8f60b6a",
+      "neurocode_engine/graph/slicer.py": "100644 72f33d39eec210a85494ea303e2e6018233c69ca",
+      "neurocode_engine/mcp_server.py": "100644 52d52351c1815ae28c34ce321823d76890bb1242",
+      "neurocode_engine/proxy.py": "100644 a915dd4247f66ea984c2f39b736b5f5c234d7ba6",
+      "neurocode_tools.py": "100644 ce49be17f2689dc88efde0da640e94838101e13d",
+      "requirements.txt": "100644 c6c75f8dd9a144f64a78fdac8919b1293b3b8dda",
+      "serve.py": "100644 7fdd048fc4d968fdfe0d73a74be51b936f920b29",
+      "submission.yaml": "100644 eaa22c396668abc417b21520db04d2d9c8c5ced5",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "tests/test_neurocode_tools.py": "100644 e646012ed765dffa97689bd8bccd86bc58c5d95d",
+      "tests/test_serve_loop.py": "100644 3af6a01f96070bd4209e9b0c615d31c224c4c496"
+    },
+    "commit": "c45a62fe96b2d25709677fe2decd0c69114e5949",
+    "dirty": false
+  },
+  "tasks": {
+    "data-hall-mep-routing": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "neurocode-harness-20261128-044853",
+      "trial": "data-hall-mep-routing__tE3HwuJ",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "746c87171317516bbb9193900d93202f472e3da50bf2533761b4db04bc6098a0",
+      "files": {
+        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "aa3bdf73deae208b273ef19011eacb8f9cd3369c"
+      },
+      "final_message": "d1cf46eaae53abbeacab7f712a0754f67e04247e",
+      "deleted": [],
+      "skipped": []
+    },
+    "eor-review-corrections": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "neurocode-harness-20261128-134519",
+      "trial": "eor-review-corrections__AUoExFN",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "5c8450b3b627f15efb0864b7b503a0d32d7eb6390d1f064239d8b80cfc1b5684",
+      "files": {
+        "filesystem/dc_structural__eor_revision__blind/output/submission.zip": "fbb7ee85561b8743efe63fe220dc213410e8deca"
+      },
+      "final_message": "859721a3258cf823c66b5a977f1915c531c1a535",
+      "deleted": [],
+      "skipped": []
+    },
+    "footing-settlement-verification": {
+      "run": "neurocode-harness-20261128-140720",
+      "trial": "footing-settlement-verification__ndosbev",
+      "ended": "ok",
+      "reward": 0.177419,
+      "tree": "851d3853dba99a6d139a6e6735c397212849ee0bf248c884c045f9d8285f790f",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/Thelbridge_Verification_Memo_Item051_BlockC.docx": "302f9bd48c2d90f9da831abd4ccb5e2d412159a1",
+        "filesystem/output/__pycache__/generate_memo_item051.cpython-313.pyc": "1386852d6a0033f9912b0072d4421867aff72d44",
+        "filesystem/output/generate_memo_item051.py": "1fa264ddaf0f7ab6dcea657a51a68a037237f918"
+      },
+      "final_message": "218857b4a29802d54bb602726307ac334d1e84df",
+      "deleted": [],
+      "skipped": []
+    }
+  }
+}
