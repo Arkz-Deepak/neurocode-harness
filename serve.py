@@ -53,8 +53,14 @@ CONTEXT_FULL = re.compile(
 )
 CUT_KEEP = 800
 MAX_NUDGES = 5
+MAX_TURNS = 80
 MAX_OUTPUT_TOKENS = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
 CACHE_MARK = "claude" in MODEL.lower()
+
+
+async def _log(session, msg):
+    print(f"[serve] {msg}", flush=True)
+    await session.log(msg)
 
 def _make_client():
     return openai.AsyncOpenAI(
@@ -309,7 +315,7 @@ async def recover(session, messages, exc, waits, until):
     left = session.time_left()
     if left is not None and left > until:
         wait = min(wait, left - until)
-    await session.log(f"Model call failed ({str(exc)[:150]}); retrying in {wait:.0f}s")
+    await _log(session, f"Model call failed ({str(exc)[:150]}); retrying in {wait:.0f}s")
     await asyncio.sleep(wait)
     return True
 
@@ -323,7 +329,7 @@ async def shorten(session, messages):
                 messages[n]["content"][:CUT_KEEP]
                 + "\n[... truncated by NeuroCode context optimizer ...]"
             )
-        await session.log(f"Context pruned: shortened {len(cut)} old tool turns.")
+        await _log(session, f"Context pruned: shortened {len(cut)} old tool turns.")
         return True
 
     # Compact oversized write_file/neurocode_validate args in assistant tool_calls
@@ -332,7 +338,7 @@ async def shorten(session, messages):
         if m.get("role") == "assistant" and m.get("tool_calls") and _compact_tool_calls(m)
     )
     if compacted_calls:
-        await session.log(f"Context pruned: compacted {compacted_calls} large tool_call payloads.")
+        await _log(session, f"Context pruned: compacted {compacted_calls} large tool_call payloads.")
         return True
 
     # Fallback: drop oldest base64 image blocks from earlier turns if context/TPM is still full
@@ -349,11 +355,11 @@ async def shorten(session, messages):
                 if isinstance(b, dict) and b.get("type") == "image_url" else b
                 for b in messages[n]["content"]
             ]
-        await session.log(f"Context pruned: compacted {len(cut_imgs)} old image messages.")
+        await _log(session, f"Context pruned: compacted {len(cut_imgs)} old image messages.")
         return True
 
     if _drop_oldest_turn(messages):
-        await session.log("Context pruned: dropped oldest middle turn group.")
+        await _log(session, "Context pruned: dropped oldest middle turn group.")
         return True
     return False
 
@@ -409,7 +415,7 @@ async def _execute_call(session, call):
     """Executes one tool call, extracting image blocks + OCR separately so tool messages stay contiguous."""
     fn = call["function"]
     name = fn["name"]
-    await session.log(f"{name} {fn['arguments'][:150]}")
+    await _log(session, f"{name} {fn['arguments'][:150]}")
 
     try:
         args = json.loads(fn.get("arguments") or "{}")
@@ -484,12 +490,13 @@ async def solve(session):
     while True:
         turn_count += 1
         left = session.time_left()
-        wrap_up = left is not None and left < WRAP_UP_SEC
+        wrap_up = (left is not None and left < WRAP_UP_SEC) or turn_count >= MAX_TURNS
         if wrap_up and messages[-1:] != [WRAP_UP]:
             messages.append(dict(WRAP_UP))
 
         # Proactively prune old history to maintain minimal token spend
         compact_history(messages)
+        print(f"[serve] turn={turn_count} msgs={len(messages)} bytes={len(json.dumps(messages))}", flush=True)
 
         if turn_count == 1:
             choice = "required"
