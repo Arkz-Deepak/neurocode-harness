@@ -89,7 +89,7 @@ using 'write_file'. Never leave placeholder stubs unedited.
 - If calling 'model.create_entity' directly, EVERY IfcRoot entity MUST have GlobalId=ifcopenshell.guid.new() and IfcGeometricRepresentationContext MUST have WorldCoordinateSystem.
 - Project length units are millimetres, but placement matrix translations are in metres!
 - The deliverable script (e.g. output/solution.py) must run headless in under 300s, take sys.argv[1] (defaulting to output/model.ifc), and write the model.
-- Always run pre-submission validation in bash before finishing:
+- Always run pre-submission validation in bash before finishing and fix ALL errors until Errors == 0 (never stop with >0 validation errors):
   python3 -c "import ifcopenshell, ifcopenshell.validate; m=ifcopenshell.open('output/model.ifc'); l=ifcopenshell.validate.json_logger(); ifcopenshell.validate.validate(m, l, express_rules=True); print('Errors:', len(l.statements), l.statements[:5])"
 7. BATCH TOOL CALLS: Batch 2-3 independent 'read_file' (drawing sheets) or 'bash' calls per turn to minimize round-trips without overloading a single request.
 
@@ -479,6 +479,35 @@ async def solve(session):
                         ),
                     })
                     continue
+            except Exception:
+                pass
+
+            # ANTI-EARLY-EXIT GUARD 3: If an IFC deliverable exists, verify 0 EXPRESS schema errors before exiting
+            try:
+                check_ifc = await session.exec(
+                    "test -f output/model.ifc && python3 -c \""
+                    "import ifcopenshell, ifcopenshell.validate; "
+                    "m=ifcopenshell.open('output/model.ifc'); "
+                    "l=ifcopenshell.validate.json_logger(); "
+                    "ifcopenshell.validate.validate(m, l, express_rules=True); "
+                    "print('IFC_ERRORS:', len(l.statements)); "
+                    "print(l.statements[0] if l.statements else '')\""
+                )
+                out_ifc = check_ifc.get("output", "")
+                if check_ifc.get("exit_code") == 0 and "IFC_ERRORS:" in out_ifc and not wrap_up and nudges < MAX_NUDGES:
+                    m_err = re.search(r"IFC_ERRORS:\s*(\d+)", out_ifc)
+                    if m_err and int(m_err.group(1)) > 0:
+                        nudges += 1
+                        messages.append(turn)
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                f"CRITICAL: output/model.ifc still has {m_err.group(1)} IFC4 EXPRESS validation error(s):\n"
+                                f"{out_ifc[:600]}\n"
+                                "Fix output/solution.py, re-run it to regenerate output/model.ifc, and verify IFC_ERRORS: 0 before finishing."
+                            ),
+                        })
+                        continue
             except Exception:
                 pass
 
