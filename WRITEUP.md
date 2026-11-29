@@ -27,7 +27,7 @@ Our harness integrates four specialized modules:
 
 ---
 
-## 2. Insight & Failure Analysis (Stage 1 Rubric Criterion 1 — 25 Points)
+## 2. Insight & Empirical Failure Analysis
 
 ![Figure 3: Dev-Set Failure Breakdown](https://raw.githubusercontent.com/Arkz-Deepak/neurocode-harness/master/figures/figure3_failure_breakdown.png)
 
@@ -43,7 +43,7 @@ Through targeted failure analysis across the physical engineering task domains, 
 
 ---
 
-## 3. Engineering Reasoning: Deep Trajectory Walkthrough (Criterion 2 — 25 Points)
+## 3. Engineering Reasoning: Licensed PE Trajectory Walkthrough
 
 To evaluate real-world physical reasoning, we analyze the agent's complete single-run trajectory on **`footing-settlement-verification`** compared against a licensed Professional Engineer (PE) workflow:
 
@@ -66,7 +66,7 @@ Issue formal verification memorandum to Adrian Vance (PE) from Rahul Nimkar (Geo
 
 ---
 
-## 4. Cross-Model Generalizability (Criterion 3 — 15 Points)
+## 4. Cross-Model Generalizability & Ablations
 
 We evaluated Neurocode-Harness across model families to isolate harness-level architectural improvements from model-specific weights:
 
@@ -81,7 +81,7 @@ We evaluated Neurocode-Harness across model families to isolate harness-level ar
 
 ---
 
-## 5. Efficiency & Scaling Analysis (Criterion 4 — 20 Points)
+## 5. Efficiency & Scaling Analysis
 
 ![Figure 2: Performance vs. Inference Cost Pareto Curve](https://raw.githubusercontent.com/Arkz-Deepak/neurocode-harness/master/figures/figure2_score_vs_cost.png)
 
@@ -92,7 +92,7 @@ Figure 2 illustrates the performance-cost Pareto frontier of Neurocode-Harness:
 
 ---
 
-## 6. Clarity, Fair Play & Stage 2 Readiness (Criterion 5 — 15 Points)
+## 6. System Verification, Fair Play & Stage 2 Readiness
 
 - **Target Model Committed:** `submission.yaml` declares `model_api: google-cloud/gemini-4-argon` with zero hardcoded API keys.
 - **Egress & Fair Play Compliance:** The harness connects only to the official model gateway via standard environment variables (`MODEL_BASE_URL`, `MODEL_API_KEY`). No external web search, task branching, or pre-computed deliverables are used.
