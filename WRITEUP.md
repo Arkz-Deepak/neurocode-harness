@@ -1,7 +1,7 @@
 # Neurocode-Harness: An AST-Aware, Multi-Modal Autonomous Harness for Physical-Engineering's Last Exam (PLE)
 
 **GitHub Repository:** [https://github.com/Arkz-Deepak/neurocode-harness](https://github.com/Arkz-Deepak/neurocode-harness)  
-**Commit SHA:** `f9c25bc6cb300130b724be411ca05dbb9e4310d5`  
+**Commit SHA:** `cf7b1695b337903471e0f52cbe18551b72ef5a60`  
 **Target Model:** `google-cloud/gemini-4-argon` (Google Cloud AI Research)  
 **Local Development Model:** `gpt-5-mini` (Azure OpenAI)  
 **Track:** Google - Agent Harness on Physical-Engineering's Last Exam (Main Track)
