@@ -1,7 +1,7 @@
 # Neurocode-Harness: AST-Aware Multi-Modal Autonomous Agent on Physical-Engineering's Last Exam
 
 - Repo: https://github.com/Arkz-Deepak/neurocode-harness
-- Commit SHA: e1381b67f01f055ca9087bc6c75d397c5ea8c397
+- Commit SHA: 7928f266622eefaa28c823fe667034ed48296169
 - Primary model_api: google-cloud/gemini-4-argon
 - Other models tested: gpt-5-mini (local dev baseline), google-cloud/gemini-3.8-flash, google-cloud/claude-opus-5-5
 - Dev score (tested dev task): 0.177 | $0.22/task | 1.96 min/task (118s)
