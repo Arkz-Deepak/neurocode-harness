@@ -4,7 +4,7 @@
 > *Google Cloud AI Research · Mercor · Stanford · NYU · Harvard · Columbia*
 
 [![Competition](https://img.shields.io/badge/Kaggle-Google%20PLE%20Hackathon-20BEFF?logo=kaggle)](https://www.kaggle.com/competitions/physical-engineerings-last-exam)
-[![Target Model](https://img.shields.io/badge/Target%20Model-Google%20Gemini%203.8%20Flash-4285F4?logo=google)](https://github.com/Arkz-Deepak/neurocode-harness)
+[![Target Model](https://img.shields.io/badge/Target%20Model-Google%20Gemini%204%20Argon-4285F4?logo=google)](https://github.com/Arkz-Deepak/neurocode-harness)
 [![Local Dev Model](https://img.shields.io/badge/Local%20Dev%20Model-Azure%20GPT--5--mini-107C41?logo=microsoft)](https://github.com/Arkz-Deepak/neurocode-harness)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Dev Task Score](https://img.shields.io/badge/Single%20Task%20Test-0.177%20(Footing%20Settlement)-success)](WRITEUP.md)
@@ -56,16 +56,16 @@ We believe in complete transparency and do not overstate our results. Here is ex
 
 ## ❓ Frequently Asked Questions
 
-### Q1: Why did we test on GPT-5 Mini, but `submission.yaml` targets Gemini 3.8 Flash?
+### Q1: Why did we test on GPT-5 Mini, but `submission.yaml` targets Gemini 4 Argon?
 - **During Local Development:** We used our personal Azure OpenAI endpoint with `gpt-5-mini` because it provided fast, reliable, low-latency iteration for building tools and testing scripts.
-- **For Official Stage 2 Submission:** `submission.yaml` commits `google-cloud/gemini-3.8-flash`.
+- **For Official Stage 2 Submission:** `submission.yaml` commits `google-cloud/gemini-4-argon` (Google's premier flagship model).
 - **Is this allowed by Kaggle?** **Yes, 100%.** The official competition rules explicitly state:
   > *"no Google Cloud or Vertex AI billing account is required during local dev; you can run local experiments and generate artifacts/ with any self-hosted open-weight model or personal LLM subscription/API key... Switching model_api in submission.yaml to your target google-cloud/<id> model before committing (after generating artifacts/ on a local or personal API model) will not disqualify you... Google supplies the evaluation key at no cost to you."*
 
-### Q2: Why Gemini 3.8 Flash for Stage 2?
-1. **1M+ Token Context Window:** Essential for holding multi-page drawing OCR tables and long engineering inspection trajectories.
-2. **Fast Native Tool Calling:** Gemini 3.8 Flash executes tool calls with sub-second latency, preventing timeouts in the competition container.
-3. **Google-Sponsored:** Injected automatically at zero cost during Stage 2 hidden evaluation.
+### Q2: Why Gemini 4 Argon for Stage 2?
+1. **Frontier Engineering Reasoning:** As Google's flagship frontier model for PLE, Argon possesses the deepest multi-modal physical and mathematical derivation capabilities.
+2. **Massive Context & Multimodal Native Understanding:** Built from the ground up for high-resolution blueprints, technical sheets, and dense specifications.
+3. **Google-Sponsored Zero-Cost Inference:** Provided directly by Google Cloud during the official 56-task Stage 2 evaluation cluster run.
 
 ---
 
@@ -88,7 +88,7 @@ flowchart TD
 
     subgraph Model Gateway
         GW["Competition Evaluation Proxy"]
-        LLM["google-cloud/gemini-3.8-flash"]
+        LLM["google-cloud/gemini-4-argon"]
     end
 
     FILES <--> TB <--> SERVE
@@ -150,7 +150,7 @@ Both checks pass cleanly!
 
 - **Competition:** [Google - Agent Harness on Physical-Engineering's Last Exam](https://www.kaggle.com/competitions/physical-engineerings-last-exam)
 - **Repository URL:** `https://github.com/Arkz-Deepak/neurocode-harness`
-- **Target Model:** `google-cloud/gemini-3.8-flash`
+- **Target Model:** `google-cloud/gemini-4-argon`
 - **Writeup Document:** See [WRITEUP.md](WRITEUP.md)
 
 ---

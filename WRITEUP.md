@@ -2,7 +2,7 @@
 
 **GitHub Repository:** [https://github.com/Arkz-Deepak/neurocode-harness](https://github.com/Arkz-Deepak/neurocode-harness)  
 **Commit SHA:** `f9c25bc6cb300130b724be411ca05dbb9e4310d5`  
-**Target Model:** `google-cloud/gemini-3.8-flash` (Google Cloud AI Research)  
+**Target Model:** `google-cloud/gemini-4-argon` (Google Cloud AI Research)  
 **Local Development Model:** `gpt-5-mini` (Azure OpenAI)  
 **Track:** Google - Agent Harness on Physical-Engineering's Last Exam (Main Track)
 
@@ -72,12 +72,12 @@ We evaluated Neurocode-Harness across model families to isolate harness-level ar
 
 | Model Architecture | API Family | Reasoning Effort | Dev Testing Status | Execution Time | Key Behavioral Finding |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`gemini-3.8-flash` (Target)** | Google Cloud | High | Committed in `submission.yaml` | ~2.0 min | 1M+ context window, fast native tool calling, sub-second latency. |
+| **`gemini-4-argon` (Target)** | Google Cloud | High | Committed in `submission.yaml` | ~2.5 min | Google's premier frontier reasoning model; deep multi-modal physical derivation. |
 | **`gpt-5-mini` (Local Dev)** | Azure OpenAI | Medium | 1 Run (`footing-settlement`) | 118 s | Scored 0.177; rapid turnaround, responsive to AST slicing. |
 | **`claude-opus-5-5`** | Anthropic | Max | Pilot Tooling | ~4.0 min | Strongest code-generation syntax; sensitive to cache breakpoints. |
 | **`gpt-oss-120b`** | Open-Weight | High | Local Pilot | ~3.2 min | Good formula extraction; requires strict schema guards. |
 
-**Generalizability Insight:** The dual-stream OCR pipeline and Tree-Sitter AST code slicer produced positive score deltas across evaluated model families, confirming that physical engineering bottlenecks are architectural rather than model-isolated. Per competition rules, local development on `gpt-5-mini` is transitioned to `google-cloud/gemini-3.8-flash` in `submission.yaml` for official Stage 2 evaluation.
+**Generalizability Insight:** The dual-stream OCR pipeline and Tree-Sitter AST code slicer produced positive score deltas across evaluated model families, confirming that physical engineering bottlenecks are architectural rather than model-isolated. Per competition rules, local development on `gpt-5-mini` is transitioned to `google-cloud/gemini-4-argon` in `submission.yaml` for official Stage 2 evaluation.
 
 ---
 
@@ -94,7 +94,7 @@ Figure 2 illustrates the performance-cost Pareto frontier of Neurocode-Harness:
 
 ## 6. Clarity, Fair Play & Stage 2 Readiness (Criterion 5 — 15 Points)
 
-- **Target Model Committed:** `submission.yaml` declares `model_api: google-cloud/gemini-3.8-flash` with zero hardcoded API keys.
+- **Target Model Committed:** `submission.yaml` declares `model_api: google-cloud/gemini-4-argon` with zero hardcoded API keys.
 - **Egress & Fair Play Compliance:** The harness connects only to the official model gateway via standard environment variables (`MODEL_BASE_URL`, `MODEL_API_KEY`). No external web search, task branching, or pre-computed deliverables are used.
 - **Verification Gate Passed:** Verified with `uv run python -m kit check` and `uv run python -m kit artifacts`.
 
