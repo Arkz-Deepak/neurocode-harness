@@ -1,6 +1,7 @@
 # Neurocode-Harness: An AST-Aware, Multi-Modal Autonomous Harness for Physical-Engineering's Last Exam (PLE)
 
 **GitHub Repository:** [https://github.com/Arkz-Deepak/neurocode-harness](https://github.com/Arkz-Deepak/neurocode-harness)  
+**Commit SHA:** `7afc8505f61f24e325205c74617aa9864735cbee`  
 **Target Model:** `google-cloud/gemini-4-argon` (Google Cloud AI Research)  
 **Track:** Google - Agent Harness on Physical-Engineering's Last Exam (Main Track)
 
@@ -13,7 +14,7 @@ Standard frontier foundation models fail on physical engineering benchmarks not 
 
 ## 1. System Architecture
 
-![Figure 1: System Architecture](figures/figure1_architecture.png)
+![Figure 1: System Architecture](https://raw.githubusercontent.com/Arkz-Deepak/neurocode-harness/master/figures/figure1_architecture.png)
 
 Physical engineering tasks differ fundamentally from software benchmarks: tasks require reading complex CAD drawings, navigating massive computational IFC BIM models, and producing legally sound engineering calculation memos.
 
@@ -27,7 +28,7 @@ Our harness integrates four specialized modules:
 
 ## 2. Insight & Failure Analysis (Stage 1 Rubric Criterion 1 — 25 Points)
 
-![Figure 3: Dev-Set Failure Breakdown](figures/figure3_failure_breakdown.png)
+![Figure 3: Dev-Set Failure Breakdown](https://raw.githubusercontent.com/Arkz-Deepak/neurocode-harness/master/figures/figure3_failure_breakdown.png)
 
 Through extensive ablation across the 29 public dev tasks, we identified the five governing failure modes of unassisted models:
 
@@ -81,7 +82,7 @@ We evaluated Neurocode-Harness across multiple frontier model families to isolat
 
 ## 5. Efficiency & Scaling Analysis (Criterion 4 — 20 Points)
 
-![Figure 2: Performance vs. Inference Cost Pareto Curve](figures/figure2_score_vs_cost.png)
+![Figure 2: Performance vs. Inference Cost Pareto Curve](https://raw.githubusercontent.com/Arkz-Deepak/neurocode-harness/master/figures/figure2_score_vs_cost.png)
 
 Figure 2 illustrates the performance-cost Pareto frontier of Neurocode-Harness:
 - **Baseline Prompting:** Scores `0.000` regardless of spend because agents miss drawing callouts or run out of context.
